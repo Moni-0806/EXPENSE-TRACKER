@@ -1,32 +1,27 @@
-// Authentication Middleware for MongoDB using Mongoose
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 
-// Protect routes - verify JWT token
 exports.protect = async (req, res, next) => {
-  // Extract token from Authorization header
-  let token = req.headers.authorization?.split(" ")[1];
+  const token = req.headers.authorization?.split(" ")[1];
 
   if (!token) {
     return res.status(401).json({ message: "Not authorized, no token" });
   }
 
   try {
-    // Verify JWT token
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const user = await User.findById(decoded.id, { excludePassword: true });
 
-    // Find user by ID (Mongoose query) - exclude password
-    req.user = await User.findById(decoded.id).select("-password");
-
-    if (!req.user) {
+    if (!user) {
       return res.status(401).json({ message: "User not found" });
     }
 
+    req.user = user;
     next();
   } catch (err) {
     res.status(401).json({
       message: "Not authorized, token failed",
-      error: err.message
+      error: err.message,
     });
   }
 };

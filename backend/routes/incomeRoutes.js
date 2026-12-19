@@ -6,10 +6,11 @@ const {
   downloadIncomeExcel,
 } = require("../controllers/incomeController");
 const { protect } = require("../middleware/authMiddleware");
+
 const router = express.Router();
 router.post("/add", protect, addIncome);
-router.get("/get", getAllIncome);
-router.get("/downloadExcel", downloadIncomeExcel);
-router.delete("/:id", deleteIncome);
+router.get("/get", protect, getAllIncome);
+router.get("/downloadExcel", protect, downloadIncomeExcel);
+router.delete("/:id", protect, deleteIncome);
 
 module.exports = router;

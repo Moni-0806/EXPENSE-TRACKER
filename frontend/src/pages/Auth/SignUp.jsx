@@ -5,8 +5,9 @@ import Input from "../../components/Inputs/Input";
 import ProfilePhotoSelector from "../../components/Inputs/ProfilePhotoSelector";
 import { validateEmail } from "../../utils/helper";
 import axiosInstance from "../../utils/axiosInstance";
-import { API_PATHS, BASE_URL } from "../../utils/apiPaths";
+import { API_PATHS } from "../../utils/apiPaths";
 import { UserContext } from "../../context/userContext";
+import uploadImage from "../../utils/uploadImage";
 
 const SignUp = () => {
   const [profilePic, setProfilePic] = useState(null);
@@ -16,24 +17,6 @@ const SignUp = () => {
   const [error, setError] = useState(null);
   const { updateUser } = useContext(UserContext);
   const navigate = useNavigate();
-
-  //upload image function
-  const uploadImage = async (imageFile) => {
-    const formData = new FormData();
-    formData.append("image", imageFile);
-
-    try {
-      const response = await fetch(`${BASE_URL}${API_PATHS.IMAGE.UPLOAD_IMAGE}`, {
-        method: "POST",
-        body: formData,
-      });
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error("Image upload failed:", error);
-      throw error;
-    }
-  };
 
   //handle signup
   const handleSignUp = async (e) => {

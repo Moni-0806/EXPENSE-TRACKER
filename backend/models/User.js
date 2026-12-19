@@ -1,42 +1,72 @@
-// User Model for MongoDB using Mongoose
-const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
+const crypto = require("crypto");
+const bcrypt = require("bcryptjs");
+const { GetCommand, PutCommand, QueryCommand } = require("@aws-sdk/lib-dynamodb");
+const { docClient, TABLES } = require("../config/aws");
 
-const UserSchema = new mongoose.Schema(
-  {
-    fullName: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    email: {
-      type: String,
-      required: true,
-      unique: true,
-      trim: true,
-    },
-    password: {
-      type: String,
-      required: true,
-    },
-    profileImageUrl: {
-      type: String,
-      default: '',
-    },
-  },
-  { timestamps: true }
-);
-
-// Hash password before saving user
-UserSchema.pre('save', async function () {
-  if (!this.isModified('password')) return;
-  const salt = await bcrypt.genSalt(10);
-  this.password = await bcrypt.hash(this.password, salt);
-});
-
-// Instance method to compare password
-UserSchema.methods.matchPassword = async function (enteredPassword) {
-  return await bcrypt.compare(enteredPassword, this.password);
+const formatUser = (item, { excludePassword = false } = {}) => {
+  if (!item) return null;
+  const user = { ...item, _id: item.userId };
+  if (excludePassword) {
+    delete user.password;
+  }
+  return user;
 };
 
-module.exports = mongoose.model('User', UserSchema);
+const User = {
+  async findByEmail(email) {
+    const normalizedEmail = String(email || "").trim().toLowerCase();
+    const result = await docClient.send(
+      new QueryCommand({
+        TableName: TABLES.USERS,
+        IndexName: "EmailIndex",
+        KeyConditionExpression: "email = :email",
+        ExpressionAttributeValues: { ":email": normalizedEmail },
+        Limit: 1,
+      })
+    );
+    return formatUser(result.Items?.[0]);
+  },
+
+  async findById(userId, options = {}) {
+    const result = await docClient.send(
+      new GetCommand({
+        TableName: TABLES.USERS,
+        Key: { userId },
+      })
+    );
+    return formatUser(result.Item, options);
+  },
+
+  async create({ fullName, email, password, profileImageUrl = "" }) {
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+    const now = new Date().toISOString();
+    const userId = crypto.randomUUID();
+
+    const item = {
+      userId,
+      fullName: String(fullName).trim(),
+      email: String(email).trim().toLowerCase(),
+      password: hashedPassword,
+      profileImageUrl: profileImageUrl || "",
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await docClient.send(
+      new PutCommand({
+        TableName: TABLES.USERS,
+        Item: item,
+        ConditionExpression: "attribute_not_exists(userId)",
+      })
+    );
+
+    return formatUser(item, { excludePassword: true });
+  },
+
+  async matchPassword(enteredPassword, hashedPassword) {
+    return bcrypt.compare(enteredPassword, hashedPassword);
+  },
+};
+
+module.exports = User;

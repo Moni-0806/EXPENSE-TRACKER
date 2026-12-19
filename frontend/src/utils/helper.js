@@ -1,4 +1,5 @@
 import moment from "moment";
+import axiosInstance from "./axiosInstance";
 
 export const validateEmail = (email) => {
   const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -53,4 +54,19 @@ export const prepareExpenseLineChartData = (data = []) => {
     category: item?.category,
   }));
   return chartData;
+};
+
+export const downloadExcelReport = async (apiPath, fileName) => {
+  const response = await axiosInstance.get(apiPath);
+  const downloadUrl = response.data?.downloadUrl;
+  if (!downloadUrl) {
+    throw new Error("Download URL was not returned by the server.");
+  }
+
+  const link = document.createElement("a");
+  link.href = downloadUrl;
+  link.setAttribute("download", response.data?.fileName || fileName);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 };

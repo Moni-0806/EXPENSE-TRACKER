@@ -9,6 +9,7 @@ import AddExpenseForm from "../../components/Expense/AddExpenseForm";
 import Modal from "../../components/layouts/Modal";
 import ExpenseList from "../../components/Expense/ExpenseList";
 import DeleteAlert from "../../components/layouts/DeleteAlert";
+import { downloadExcelReport } from "../../utils/helper";
 const Expense = () => {
   useUserAuth();
   const [expenseData, setExpenseData] = useState([]);
@@ -86,19 +87,10 @@ const Expense = () => {
   //handle download expense report
   const handleDownloadExpenseDetails = async () => {
     try {
-      const response = await axiosInstance.get(
-        `${API_PATHS.EXPENSE.DOWNLOAD_EXPENSE}`,
-        {
-          responseType: "blob",
-        },
+      await downloadExcelReport(
+        API_PATHS.EXPENSE.DOWNLOAD_EXPENSE,
+        "expense_details.xlsx",
       );
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement("a");
-      link.href = url;
-      link.setAttribute("download", "expense_report.csv");
-      document.body.appendChild(link);
-      link.click();
-      link.parentNode.removeChild(link);
     } catch (error) {
       console.error(
         "Error downloading expense report:",

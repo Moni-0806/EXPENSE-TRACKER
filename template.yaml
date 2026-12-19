@@ -1,0 +1,306 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Expense Tracker Serverless Backend (API Gateway + Lambda + DynamoDB + S3)
+
+Parameters:
+  JwtSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: Secret key used to sign and verify JWT tokens
+  ClientUrl:
+    Type: String
+    Default: "*"
+    Description: Allowed CORS origin for API Gateway and S3 (e.g. http://localhost:5173 or production domain)
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    CodeUri: backend/
+    Timeout: 15
+    MemorySize: 256
+    Environment:
+      Variables:
+        USERS_TABLE: !Ref UsersTable
+        INCOMES_TABLE: !Ref IncomesTable
+        EXPENSES_TABLE: !Ref ExpensesTable
+        S3_BUCKET_NAME: !Ref AssetsBucket
+        JWT_SECRET: !Ref JwtSecret
+        CLIENT_URL: !Ref ClientUrl
+
+Resources:
+  # Private Amazon S3 bucket for user avatars and temporary Excel exports
+  AssetsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - "*"
+            AllowedMethods:
+              - GET
+              - PUT
+              - HEAD
+            AllowedOrigins:
+              - !Ref ClientUrl
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireExcelExportsAfterOneDay
+            Prefix: exports/
+            Status: Enabled
+            ExpirationInDays: 1
+
+  # Amazon DynamoDB Tables
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: email
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: EmailIndex
+          KeySchema:
+            - AttributeName: email
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  IncomesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: incomeId
+          AttributeType: S
+        - AttributeName: date
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: incomeId
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: UserDateIndex
+          KeySchema:
+            - AttributeName: userId
+              KeyType: HASH
+            - AttributeName: date
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  ExpensesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: expenseId
+          AttributeType: S
+        - AttributeName: date
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: expenseId
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: UserDateIndex
+          KeySchema:
+            - AttributeName: userId
+              KeyType: HASH
+            - AttributeName: date
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  # Amazon API Gateway (HTTP API v2)
+  ExpenseTrackerApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref ClientUrl
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - OPTIONS
+
+  # AWS Lambda Functions with least-privilege IAM policies
+  AuthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/auth.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+        - S3ReadPolicy:
+            BucketName: !Ref AssetsBucket
+        - S3WritePolicy:
+            BucketName: !Ref AssetsBucket
+      Events:
+        Register:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/auth/register
+            Method: POST
+        Login:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/auth/login
+            Method: POST
+        GetUser:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/auth/getUser
+            Method: GET
+        UploadImage:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/auth/upload-image
+            Method: POST
+
+  IncomeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/income.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IncomesTable
+        - S3ReadPolicy:
+            BucketName: !Ref AssetsBucket
+        - S3WritePolicy:
+            BucketName: !Ref AssetsBucket
+      Events:
+        AddIncome:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/income/add
+            Method: POST
+        GetAllIncome:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/income/get
+            Method: GET
+        DownloadIncomeExcel:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/income/downloadExcel
+            Method: GET
+        DeleteIncome:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/income/{id}
+            Method: DELETE
+
+  ExpenseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/expense.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ExpensesTable
+        - S3ReadPolicy:
+            BucketName: !Ref AssetsBucket
+        - S3WritePolicy:
+            BucketName: !Ref AssetsBucket
+      Events:
+        AddExpense:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/expense/add
+            Method: POST
+        GetAllExpense:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/expense/get
+            Method: GET
+        DownloadExpenseExcel:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/expense/downloadExcel
+            Method: GET
+        DeleteExpense:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/expense/{id}
+            Method: DELETE
+
+  DashboardFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/dashboard.handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref UsersTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref IncomesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref ExpensesTable
+      Events:
+        GetDashboard:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ExpenseTrackerApi
+            Path: /api/v1/dashboard
+            Method: GET
+
+Outputs:
+  ApiEndpoint:
+    Description: API Gateway Invoke URL (use as VITE_API_BASE_URL in frontend/.env)
+    Value: !Sub "https://${ExpenseTrackerApi}.execute-api.${AWS::Region}.amazonaws.com"
+  AssetsBucketName:
+    Description: Private S3 bucket storing avatars and Excel exports
+    Value: !Ref AssetsBucket
+  UsersTableName:
+    Value: !Ref UsersTable
+  IncomesTableName:
+    Value: !Ref IncomesTable
+  ExpensesTableName:
+    Value: !Ref ExpensesTable

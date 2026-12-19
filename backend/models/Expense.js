@@ -1,33 +1,9 @@
-// Expense Model for MongoDB using Mongoose
-const mongoose = require('mongoose');
+const { TABLES } = require("../config/aws");
+const { createTransactionModel } = require("./transactionRepository");
 
-const ExpenseSchema = new mongoose.Schema(
-  {
-    userId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'User',
-      required: true,
-    },
-    icon: {
-      type: String,
-      default: '',
-    },
-    category: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    amount: {
-      type: Number,
-      required: true,
-      min: 0,
-    },
-    date: {
-      type: Date,
-      default: Date.now,
-    },
-  },
-  { timestamps: true }
-);
+const Expense = createTransactionModel({
+  tableName: TABLES.EXPENSES,
+  idField: "expenseId",
+});
 
-module.exports = mongoose.model('Expense', ExpenseSchema);
+module.exports = Expense;

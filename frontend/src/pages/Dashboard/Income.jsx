@@ -9,6 +9,7 @@ import { toast } from "react-hot-toast";
 import IncomeList from "../../components/Income/IncomeList";
 import DeleteAlert from "../../components/layouts/DeleteAlert";
 import { useUserAuth } from "../../hooks/useUserAuth";
+import { downloadExcelReport } from "../../utils/helper";
 
 const Income = () => {
   useUserAuth();
@@ -87,19 +88,10 @@ const Income = () => {
   //handle download income report
   const handleDownloadIncomeDetails = async () => {
     try {
-      const response = await axiosInstance.get(
-        `${API_PATHS.INCOME.DOWNLOAD_INCOME}`,
-        {
-          responseType: "blob",
-        },
+      await downloadExcelReport(
+        API_PATHS.INCOME.DOWNLOAD_INCOME,
+        "income_details.xlsx",
       );
-      // Create a URL for the blob and trigger a download
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement("a");
-      link.href = url;
-      link.setAttribute("download", "income_report.csv");
-      document.body.appendChild(link);
-      link.click();
     } catch (error) {
       console.error("Error downloading income report:", error);
       toast.error("Failed to download income report. Please try again.");
